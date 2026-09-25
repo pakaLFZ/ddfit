@@ -13,11 +13,15 @@ concluding from: whether two low-loss pockets are genuinely separate answers
 is settled by measuring the loss barrier between them, which is what
 :func:`ddfit.study.Study.basins` does.
 
-The background is the loss interpolated onto a grid with a thin-plate spline
-and smoothed, so the eye reads a surface rather than a cloud of dots. It is
-drawn only where trials actually are: a spline asked to fill the empty corner
-of a figure produces a smooth invented basin, and a smooth basin is read as a
-result.
+The embedding is stretched with a signed logarithm about its median, so the
+densely packed refinement region spreads out instead of collapsing into a spot.
+
+The background fills the whole frame and is smoothed, so the eye reads a
+surface rather than a cloud of dots. Inside the trials' convex hull it is
+interpolated linearly; outside it each grid point takes its nearest trial's
+loss. A spline would extrapolate an invented basin into an empty corner, and a
+smooth basin is read as a result; nearest-trial filling cannot create a
+minimum that no trial reached.
 """
 
 from __future__ import annotations
@@ -27,20 +31,12 @@ import numpy as np
 from ddfit.figures.style import new_figure
 
 GRID = 320
-RBF_NEIGHBOURS = 100
-SMOOTHING = 20.0
 BLUR = 8.0
 
-REACH = 2.5
-"""How far from the nearest trial the interpolated surface is still drawn, as
-a multiple of the trials' own spacing. Beyond that the spline is inventing
-terrain out of nothing, and a smooth invented basin in the corner of a figure
-is read as a result."""
-
-FLOOR = 0.03
-"""Smallest drawing radius, as a fraction of the embedding's extent. A local
-refinement phase packs hundreds of trials into one spot, which collapses the
-typical spacing and would otherwise mask the whole figure away."""
+STRETCH_PERCENTILE = 25
+"""Percentile of the distance from the median used as the signed-log scale.
+Points closer than this stay roughly linear; farther ones are compressed
+logarithmically, which spreads the dense core across the frame."""
 
 UMAP_SETTINGS = {"n_neighbors": 30, "min_dist": 0.1, "metric": "euclidean"}
 """Deliberately not the settings that make the prettiest picture. A larger
@@ -82,7 +78,7 @@ def umap_landscape(
     if len(u) < 10:
         raise ValueError("need at least ten successful trials to embed")
 
-    embedding = _embed(u, seed)
+    embedding = _stretch(_embed(u, seed))
     figure, axes = (new_figure(width=8.0, height=6.0) if axes is None
                     else (axes.figure, axes))
 
@@ -107,8 +103,8 @@ def umap_landscape(
               linestyle="none", zorder=5, label=f"best (loss {losses[best]:.3g})")
 
     figure.colorbar(scatter, ax=axes, label="log10 loss (dark is a better fit)")
-    axes.set_xlabel("UMAP 1")
-    axes.set_ylabel("UMAP 2")
+    axes.set_xlabel("UMAP 1 (signed log)")
+    axes.set_ylabel("UMAP 2 (signed log)")
     axes.set_title(f"loss terrain: {len(u)} simulated trials", fontsize=11)
     axes.grid(False)
     axes.legend(frameon=False, fontsize=8, loc="best")
@@ -129,12 +125,26 @@ def _embed(u: np.ndarray, seed: int) -> np.ndarray:
     )
 
 
+def _stretch(points: np.ndarray) -> np.ndarray:
+    """Apply a signed-log stretch about the median to each embedding axis.
+
+    ``asinh(x / scale)`` is linear near the median and logarithmic far from
+    it, so the dense core is expanded and distant outliers are pulled in.
+    """
+    centre = np.median(points, axis=0)
+    offset = points - centre
+    scale = np.percentile(np.abs(offset), STRETCH_PERCENTILE, axis=0)
+    return np.arcsinh(offset / np.where(scale > 0, scale, 1.0))
+
+
 def _surface(points: np.ndarray, values: np.ndarray, low: float, high: float):
-    """Interpolate the loss onto a regular grid, smooth it, and mask the
-    parts of the grid no trial is near."""
-    from scipy.interpolate import RBFInterpolator
+    """Fill a regular grid over the whole frame with the loss and smooth it.
+
+    Linear interpolation inside the convex hull of the trials, nearest trial
+    outside it, then a Gaussian blur; clipped to the colour range.
+    """
+    from scipy.interpolate import griddata
     from scipy.ndimage import gaussian_filter
-    from scipy.spatial import cKDTree
 
     axes_grids = []
     for column in range(2):
@@ -142,20 +152,11 @@ def _surface(points: np.ndarray, values: np.ndarray, low: float, high: float):
         pad = 0.06 * (span[1] - span[0])
         axes_grids.append(np.linspace(span[0] - pad, span[1] + pad, GRID))
     grid_x, grid_y = np.meshgrid(*axes_grids)
-    grid = np.column_stack([grid_x.ravel(), grid_y.ravel()])
 
-    spline = RBFInterpolator(
-        points, values, kernel="thin_plate_spline",
-        neighbors=min(RBF_NEIGHBOURS, len(points)), smoothing=SMOOTHING,
-    )
-    surface = gaussian_filter(spline(grid).reshape(GRID, GRID), sigma=BLUR)
-
-    tree = cKDTree(points)
-    spacing = float(np.percentile(tree.query(points, k=2)[0][:, 1], 90))
-    extent = float(max(np.ptp(points[:, 0]), np.ptp(points[:, 1])))
-    radius = max(REACH * spacing, FLOOR * extent)
-    distance, _ = tree.query(grid)
-    surface[(distance.reshape(GRID, GRID) > radius)] = np.nan
+    nearest = griddata(points, values, (grid_x, grid_y), method="nearest")
+    linear = griddata(points, values, (grid_x, grid_y), method="linear")
+    surface = np.where(np.isnan(linear), nearest, linear)
+    surface = gaussian_filter(surface, sigma=BLUR)
 
     return grid_x, grid_y, np.clip(surface, low, high)
 
