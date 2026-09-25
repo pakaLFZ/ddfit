@@ -1,0 +1,28 @@
+# Byte-compiled files
+__pycache__/
+*.py[cod]
+
+# Build and packaging output
+build/
+dist/
+*.egg-info/
+
+# Test and tooling caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Study caches and run directories. A trial store grows to tens of megabytes
+# on a real study and is reproducible from the study files, so it does not
+# belong in the repository.
+.ddfit/
+
+# Worked examples are not published yet.
+examples/
+
+# Personal reports and plans.
+doc/
+
+# Local verification scripts tied to private data paths.
+tests/manual/
