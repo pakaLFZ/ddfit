@@ -1,20 +1,22 @@
 """The searched space as a terrain, laid out by neighbour embedding.
 
 :mod:`ddfit.figures.landscape` projects the cache linearly, which distorts
-predictably and is the right default. This one lays the same points out with
-UMAP instead, which preserves local neighbourhoods and so shows the *shape* of
-the good region — whether it is one connected valley, a ridge, or several
-pockets — far more legibly than two principal components can.
+predictably and is the right default. This one lays the same points out with a
+neighbour embedding instead, which preserves local neighbourhoods and so shows
+the *shape* of the good region — whether it is one connected valley, a ridge,
+or several pockets — far more legibly than two principal components can.
 
-The price is that the layout is not a projection of anything. UMAP can pull
+Two layouts are available. t-SNE is the default: it spreads the trials evenly
+across the frame, so the distribution of the search is easy to read. UMAP
+packs dense regions tightly and keeps gaps between them wider; it is stretched
+with a signed logarithm about its median so its dense core stays readable.
+
+The price is that neither layout is a projection of anything. Both can pull
 unrelated regions together and tear one region apart, and nothing in the
 picture says which has happened. So this figure is for looking at, not for
 concluding from: whether two low-loss pockets are genuinely separate answers
 is settled by measuring the loss barrier between them, which is what
 :func:`ddfit.study.Study.basins` does.
-
-The embedding is stretched with a signed logarithm about its median, so the
-densely packed refinement region spreads out instead of collapsing into a spot.
 
 The background fills the whole frame and is smoothed, so the eye reads a
 surface rather than a cloud of dots. Inside the trials' convex hull it is
@@ -29,28 +31,42 @@ from __future__ import annotations
 import numpy as np
 
 from ddfit.figures.style import new_figure
+from ddfit.optimise.polish import distinct_best
 
 GRID = 320
 BLUR = 8.0
 
+METHODS = ("tsne", "umap")
+
 STRETCH_PERCENTILE = 25
-"""Percentile of the distance from the median used as the signed-log scale.
-Points closer than this stay roughly linear; farther ones are compressed
-logarithmically, which spreads the dense core across the frame."""
+"""Percentile of the distance from the median used as the signed-log scale
+for UMAP. Points closer than this stay roughly linear; farther ones are
+compressed logarithmically, which spreads the dense core across the frame."""
+
+TSNE_SETTINGS = {"perplexity": 50, "init": "pca"}
+"""A perplexity of 50 balances local detail against global spread for the few
+thousand trials a study holds."""
 
 UMAP_SETTINGS = {"n_neighbors": 30, "min_dist": 0.1, "metric": "euclidean"}
 """Deliberately not the settings that make the prettiest picture. A larger
 ``min_dist`` and ``spread`` merges disconnected regions into one smooth blob,
 which is exactly the reading this figure must not invite."""
 
+REGION_SEPARATION = 0.15
+"""Minimum distance, in normalised parameter units, between the highlighted
+best points, so each marks a different region rather than neighbours of one."""
 
-def umap_landscape(
+
+def terrain_landscape(
     u: np.ndarray,
     losses: np.ndarray,
+    method: str = "tsne",
     seed: int = 42,
+    regions: int = 3,
+    reference: int | None = None,
     axes=None,
 ):
-    """Draw the cached trials as a loss terrain, embedded with UMAP.
+    """Draw the cached trials as a loss terrain, embedded in two dimensions.
 
     Parameters
     ----------
@@ -58,8 +74,15 @@ def umap_landscape(
         Normalised coordinates of successful trials, shape ``(n, dim)``.
     losses
         Their losses, shape ``(n,)``.
+    method
+        ``"tsne"`` (default) or ``"umap"``.
     seed
         Random seed for the embedding; fixed so the figure is reproducible.
+    regions
+        How many distinct regions to mark in red, each by its best trial.
+    reference
+        Row index of one trial to mark in orange, such as a known reference
+        parameter set that has been simulated into the cache.
     axes
         Draw onto existing axes instead of creating a figure.
 
@@ -70,15 +93,20 @@ def umap_landscape(
 
     Raises
     ------
+    ValueError
+        If ``method`` is unknown or there are fewer than ten trials.
     ImportError
-        If ``umap-learn`` is not installed; it is in the ``analyse`` extra.
+        If ``method="umap"`` and ``umap-learn`` is not installed; it is in the
+        ``analyse`` extra.
     """
     u = np.atleast_2d(np.asarray(u, dtype=float))
     losses = np.asarray(losses, dtype=float)
+    if method not in METHODS:
+        raise ValueError(f"method must be one of {METHODS}, got {method!r}")
     if len(u) < 10:
         raise ValueError("need at least ten successful trials to embed")
 
-    embedding = _stretch(_embed(u, seed))
+    embedding = _embed_tsne(u, seed) if method == "tsne" else _stretch(_embed_umap(u, seed))
     figure, axes = (new_figure(width=8.0, height=6.0) if axes is None
                     else (axes.figure, axes))
 
@@ -97,28 +125,78 @@ def umap_landscape(
         vmin=low, vmax=high, s=8, linewidths=0, alpha=0.75, zorder=3,
     )
 
-    best = int(np.argmin(losses))
-    axes.plot(embedding[best, 0], embedding[best, 1], marker="*", markersize=17,
-              color="crimson", markeredgecolor="white", markeredgewidth=0.9,
-              linestyle="none", zorder=5, label=f"best (loss {losses[best]:.3g})")
+    marked = region_leader_indices(u, losses, regions)
+    axes.scatter(embedding[marked, 0], embedding[marked, 1], s=8, c="red",
+                 linewidths=0, zorder=5)
+    if reference is not None:
+        axes.scatter(embedding[reference, 0], embedding[reference, 1], s=8,
+                     c="orange", linewidths=0, zorder=6)
 
+    label = "t-SNE" if method == "tsne" else "UMAP"
+    suffix = "" if method == "tsne" else " (signed log)"
     figure.colorbar(scatter, ax=axes, label="log10 loss (dark is a better fit)")
-    axes.set_xlabel("UMAP 1 (signed log)")
-    axes.set_ylabel("UMAP 2 (signed log)")
-    axes.set_title(f"loss terrain: {len(u)} simulated trials", fontsize=11)
+    axes.set_xlabel(f"{label} 1{suffix}")
+    axes.set_ylabel(f"{label} 2{suffix}")
+    note = "" if reference is None else "; orange: reference"
+    axes.set_title(f"loss terrain: {len(u)} simulated trials; red: best trial "
+                   f"of each of {len(marked)} regions{note}", fontsize=11)
     axes.grid(False)
-    axes.legend(frameon=False, fontsize=8, loc="best")
     _add_caveat(axes)
     return figure, axes
 
 
-def _embed(u: np.ndarray, seed: int) -> np.ndarray:
+def umap_landscape(u: np.ndarray, losses: np.ndarray, seed: int = 42, axes=None):
+    """Draw the terrain with the UMAP layout.
+
+    Kept for existing callers; equivalent to
+    ``terrain_landscape(u, losses, method="umap", seed=seed, axes=axes)``.
+    """
+    return terrain_landscape(u, losses, method="umap", seed=seed, axes=axes)
+
+
+def region_leader_indices(u: np.ndarray, losses: np.ndarray, count: int) -> list[int]:
+    """Return row indices of the best trial in each of ``count`` distinct regions.
+
+    Regions are separated by :data:`REGION_SEPARATION` in normalised parameter
+    space, using :func:`ddfit.optimise.polish.distinct_best`. The order is best
+    first.
+
+    Parameters
+    ----------
+    u
+        Normalised coordinates, shape ``(n, dim)``.
+    losses
+        Loss of each row.
+    count
+        How many regions to return at most.
+
+    Returns
+    -------
+    list[int]
+        Row indices into ``u``.
+    """
+    points, _ = distinct_best(u, losses, count, min_distance=REGION_SEPARATION)
+    return [int(np.flatnonzero(np.all(u == point, axis=1))[0]) for point in points]
+
+
+def _embed_tsne(u: np.ndarray, seed: int) -> np.ndarray:
+    """Return the two-dimensional t-SNE embedding of the trials."""
+    from sklearn.manifold import TSNE
+
+    perplexity = min(TSNE_SETTINGS["perplexity"], (len(u) - 1) / 3)
+    settings = {**TSNE_SETTINGS, "perplexity": perplexity}
+    return np.asarray(
+        TSNE(n_components=2, random_state=seed, **settings).fit_transform(u)
+    )
+
+
+def _embed_umap(u: np.ndarray, seed: int) -> np.ndarray:
     """Return the two-dimensional UMAP embedding of the trials."""
     try:
         from umap import UMAP
     except ImportError as exc:  # pragma: no cover - depends on the environment
         raise ImportError(
-            'the UMAP landscape needs umap-learn: pip install "ddfit[analyse]"'
+            'the UMAP layout needs umap-learn: pip install "ddfit[analyse]"'
         ) from exc
     return np.asarray(
         UMAP(n_components=2, random_state=seed, **UMAP_SETTINGS).fit_transform(u)

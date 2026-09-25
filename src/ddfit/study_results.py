@@ -114,25 +114,61 @@ class StudyResults:
         """
         return results.landscape(self, report=report, threshold=threshold)
 
-    def terrain(self, seed: int = 42):
-        """Plot every cached trial as a loss terrain, embedded with UMAP.
+    def terrain(
+        self,
+        method: str = "tsne",
+        seed: int = 42,
+        regions: int = 3,
+        reference: str | None = None,
+    ):
+        """Plot every cached trial as a loss terrain, embedded in two dimensions.
 
         The neighbour-embedding companion to :meth:`landscape`. It shows the
         shape of the good region far more legibly, at the cost of a layout
         that is not a projection of anything; see
-        :func:`ddfit.figures.embedding.umap_landscape`.
+        :func:`ddfit.figures.embedding.terrain_landscape`.
 
         Parameters
         ----------
+        method
+            ``"tsne"`` (default) spreads the trials evenly; ``"umap"`` packs
+            dense regions and needs the ``analyse`` extra.
         seed
             Random seed for the embedding.
+        regions
+            How many distinct regions to mark in red, each by its best trial.
+        reference
+            Cache id of one trial to mark in orange, for example a known
+            parameter set simulated with :meth:`simulate_points`.
 
         Returns
         -------
         tuple
             ``(figure, axes)``.
         """
-        return results.terrain(self, seed=seed)
+        return results.terrain(self, method=method, seed=seed, regions=regions,
+                               reference=reference)
+
+    def region_leaders(self, regions: int = 3) -> pd.DataFrame:
+        """Rank the best trial of each distinct region, with its parameters.
+
+        These are the trials marked in red on :meth:`terrain`; use the same
+        ``regions`` value for both.
+
+        Parameters
+        ----------
+        regions
+            How many regions to list at most.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Indexed by rank, with ``loss``, the cache id ``key`` and one
+            column per physical parameter. Pass a ``key`` to
+            :meth:`parameters_of`, :meth:`curves` or :meth:`plot_fit` to
+            inspect that trial.
+        """
+        return results.region_leaders(self, regions=regions)
 
     def export_trials(self, path: str | Path, **kwargs) -> Path:
         """Write trials to CSV.

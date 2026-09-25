@@ -164,25 +164,79 @@ def landscape(study, report=None, threshold: float | None = None):
     return cache_landscape(u, losses, threshold=cut, report=report, failed=failed)
 
 
-def terrain(study, seed: int = 42):
-    """Plot every cached trial as a loss terrain, embedded with UMAP.
+def terrain(
+    study,
+    method: str = "tsne",
+    seed: int = 42,
+    regions: int = 3,
+    reference: str | None = None,
+):
+    """Plot every cached trial as a loss terrain, embedded in two dimensions.
 
     Parameters
     ----------
     study
         Open study.
+    method
+        ``"tsne"`` (default) or ``"umap"``.
     seed
         Random seed for the embedding.
+    regions
+        How many distinct regions to mark in red, each by its best trial.
+    reference
+        Cache id of one successful trial to mark in orange.
 
     Returns
     -------
     tuple
         ``(figure, axes)``.
-    """
-    from ddfit.figures.embedding import umap_landscape
 
-    u, losses, _ = queries.normalised_matrix(study.store, status="ok")
-    return umap_landscape(u, losses, seed=seed)
+    Raises
+    ------
+    KeyError
+        If ``reference`` is not a successful trial in the cache.
+    """
+    from ddfit.figures.embedding import terrain_landscape
+
+    u, losses, keys = queries.normalised_matrix(study.store, status="ok")
+    row = None
+    if reference is not None:
+        if reference not in keys:
+            raise KeyError(f"no successful trial with key {reference!r} in the cache")
+        row = keys.index(reference)
+    return terrain_landscape(u, losses, method=method, seed=seed,
+                             regions=regions, reference=row)
+
+
+def region_leaders(study, regions: int = 3) -> pd.DataFrame:
+    """Rank the best trial of each distinct region, with its parameters.
+
+    These are the trials marked in red on the terrain.
+
+    Parameters
+    ----------
+    study
+        Open study.
+    regions
+        How many regions to list at most.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per region, indexed by rank from 1 (best first), with columns
+        ``loss``, ``key`` (the cache id) and one column per physical
+        parameter, keyed ``"<file>.<name>"``.
+    """
+    from ddfit.figures.embedding import region_leader_indices
+
+    u, losses, keys = queries.normalised_matrix(study.store, status="ok")
+    rows = []
+    for index in region_leader_indices(u, losses, regions):
+        rows.append({"loss": float(losses[index]), "key": keys[index],
+                     **parameters_of(study, keys[index])})
+    frame = pd.DataFrame(rows)
+    frame.index = pd.RangeIndex(1, len(frame) + 1, name="rank")
+    return frame
 
 
 def _threshold(study, losses, report, override: float | None) -> float:

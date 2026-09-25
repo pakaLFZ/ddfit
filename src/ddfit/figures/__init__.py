@@ -8,7 +8,7 @@ had already drifted apart.
 from ddfit.figures import basins, embedding, jv, landscape, sensitivity, style
 from ddfit.figures.basins import barrier_profile, parameter_ranges
 from ddfit.figures.basins import landscape as basin_projection
-from ddfit.figures.embedding import umap_landscape
+from ddfit.figures.embedding import terrain_landscape, umap_landscape
 from ddfit.figures.jv import convergence, overlay, residuals
 from ddfit.figures.landscape import cache_landscape, region_extent
 from ddfit.figures.sensitivity import (
@@ -38,5 +38,6 @@ __all__ = [
     "sensitivity",
     "sensitivity_heatmap",
     "style",
+    "terrain_landscape",
     "umap_landscape",
 ]
