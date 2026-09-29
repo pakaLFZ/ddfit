@@ -85,7 +85,7 @@ n_polish = 600
 n_parallel = 8
 ```
 
-**Fit only the range the model is expected to explain.** A drift diffusion
+**Fit only the range the model is expected to explain.** A drift-diffusion
 model asked to reproduce a region it cannot will give up the region it can. On
 the example device the measured current above 1.2 V rises faster than the
 model produces anywhere in the box, and leaving that region in the window made
@@ -117,7 +117,7 @@ good `sim.timeout_s`.
 
 **`fit` seeds the box, searches it, then refines the best regions, writing
 every result to the cache as it arrives.** Seeding tries the defaults first,
-then mixes Sobol quasi random coverage[^sobol] with points near the defaults.
+then mixes Sobol quasi-random coverage[^sobol] with points near the defaults.
 The search is differential evolution[^de] with crowding[^crowding], so an
 improved trial replaces its nearest neighbour rather than its parent, and
 several separate answers survive instead of one. The last `n_polish`
@@ -149,7 +149,7 @@ study.curves()               # the best trial's full SIMsalabim output
 **Judge the fit by eye as well as by its loss.** The loss is a weighted sum of
 shape terms, and it can improve while the curve gets worse, for example when a
 weight rewards a feature at the expense of one you care about more. If a
-feature matters, such as an S kink near open circuit, raise its weight in
+feature matters, such as an S-kink near open circuit, raise its weight in
 `[jv.weights]` and check the figure again.
 
 ### 6. Ask which parameter sets fit
@@ -157,8 +157,8 @@ feature matters, such as an S kink near open circuit, raise its weight in
 **One JV curve usually admits several quite different answers, and `basins`
 finds them.** Run `map_region` first. A search history shows where the
 optimiser went, not what the region it ended in looks like, so `map_region`
-trains a cheap surrogate on every cached trial, proposes well spread
-candidates across the near optimal region and simulates them for real.
+trains a cheap surrogate on every cached trial, proposes well-spread
+candidates across the near-optimal region and simulates them for real.
 
 ```python
 study.map_region()
@@ -189,7 +189,7 @@ print(study.curvature(report, 0).describe())
 
 **`sensitivity` measures, bias by bias, which parameters the simulated current
 responds to.** It reads the cached trials and simulates nothing. Two measures
-are returned on purpose. SHAP values[^shap] of a gradient boosted surrogate
+are returned on purpose. SHAP values[^shap] of a gradient-boosted surrogate
 see effects that change sign or appear only in combination. A Pearson
 correlation assumes a monotone effect and depends on no model at all. Where
 the two agree, the reading does not rest on the surrogate.
@@ -207,10 +207,10 @@ figures.pearson_heatmap(report)
 the search runs.** Report a range for it rather than a value. On the example
 device the six interface parameters together carried about four per cent of
 the influence, while the work function of the right contact mattered almost
-only between 0.2 V and 0.7 V, which is exactly where the S kink sits.
+only between 0.2 V and 0.7 V, which is exactly where the S-kink sits.
 
 **`terrain` draws every cached trial as a loss surface.** The default layout
-is t SNE[^tsne], which spreads the trials evenly across the frame;
+is t-SNE[^tsne], which spreads the trials evenly across the frame;
 `method="umap"` uses UMAP[^umap] instead. The best trial of each distinct
 region is marked in red, and `region_leaders` lists those trials with their
 parameters. The layout is for looking at, not for concluding from: a neighbour
@@ -272,7 +272,7 @@ study.rescore()
 files stamped for another version.** `upgrade` reports what the update broke
 and what renamed parameters are now called, using the rename history scraped
 from SIMsalabim's own updater. Migrate the device files with that updater, not
-by editing the version stamp by hand: a hand edited stamp hides the mismatch
+by editing the version stamp by hand: a hand-edited stamp hides the mismatch
 without fixing it.
 
 ```bash
@@ -291,7 +291,7 @@ ddfit upgrade --apply        # rewrite params.csv with the new names
 | `param_name` | SIMsalabim's name for it. Blank means the same as `key`. |
 | `default` | Held value for `fixed`; the centre seeding clusters around for `fit`. |
 | `min`, `max` | Search bounds, in physical units. |
-| `log` | `true` searches on a base 10 logarithmic scale. |
+| `log` | `true` searches on a base-10 logarithmic scale. |
 | `derive_target` | When set, this name is written instead of the row's own. |
 | `derive_expr` | Expression over other keys that gives the value written. |
 | `role` | `fit`, `fixed` or `off`. |
@@ -320,7 +320,7 @@ ddfit upgrade --apply        # rewrite params.csv with the new names
 the forward branch. `gradient_shape` compares slopes, `anchor_point_fit`
 compares the current at the voltages listed in `reverse_anchor_voltages` and
 `forward_anchor_voltages`, `s_shape_match` compares the depth and position of
-an S kink, and `forward_curvature` compares where the forward curve bends.
+an S-kink, and `forward_curvature` compares where the forward curve bends.
 
 **`transform_current_scale` is the option most worth setting.** The forward
 terms compare `asinh(J / scale)`, which is linear far above the scale and
@@ -380,10 +380,10 @@ each accepting `axes=` to draw into an existing plot.
 `figures.save(figure, path)` writes one to disk, creating the folder.
 
 [^simsalabim]: Koster, L. Jan Anton, et al. SIMsalabim. Koster group, University of Groningen, <https://github.com/kostergroup/SIMsalabim>.
-[^sobol]: Sobol, Ilya M. "On the Distribution of Points in a Cube and the Approximate Evaluation of Integrals." *USSR Computational Mathematics and Mathematical Physics*, vol. 7, no. 4, 1967, pp. 86 to 112, <https://doi.org/10.1016/0041-5553(67)90144-9>.
-[^de]: Storn, Rainer, and Kenneth Price. "Differential Evolution: A Simple and Efficient Heuristic for Global Optimization over Continuous Spaces." *Journal of Global Optimization*, vol. 11, 1997, pp. 341 to 359, <https://doi.org/10.1023/A:1008202821328>.
-[^crowding]: Thomsen, René. "Multimodal Optimization Using Crowding Based Differential Evolution." *Proceedings of the 2004 Congress on Evolutionary Computation*, IEEE, 2004, <https://doi.org/10.1109/CEC.2004.1331141>.
-[^hdbscan]: Campello, Ricardo J. G. B., Davoud Moulavi, and Joerg Sander. "Density Based Clustering Based on Hierarchical Density Estimates." *Advances in Knowledge Discovery and Data Mining*, Springer, 2013, <https://doi.org/10.1007/978-3-642-37456-2_14>.
-[^shap]: Lundberg, Scott M., and Su In Lee. "A Unified Approach to Interpreting Model Predictions." *Advances in Neural Information Processing Systems* 30, 2017, <https://arxiv.org/abs/1705.07874>.
-[^tsne]: van der Maaten, Laurens, and Geoffrey Hinton. "Visualizing Data using t SNE." *Journal of Machine Learning Research*, vol. 9, 2008, pp. 2579 to 2605, <https://jmlr.org/papers/v9/vandermaaten08a.html>.
+[^sobol]: Sobol, Ilya M. "On the Distribution of Points in a Cube and the Approximate Evaluation of Integrals." *USSR Computational Mathematics and Mathematical Physics*, vol. 7, no. 4, 1967, pp. 86-112, <https://doi.org/10.1016/0041-5553(67)90144-9>.
+[^de]: Storn, Rainer, and Kenneth Price. "Differential Evolution – A Simple and Efficient Heuristic for Global Optimization over Continuous Spaces." *Journal of Global Optimization*, vol. 11, 1997, pp. 341-359, <https://doi.org/10.1023/A:1008202821328>.
+[^crowding]: Thomsen, René. "Multimodal Optimization Using Crowding-Based Differential Evolution." *Proceedings of the 2004 Congress on Evolutionary Computation*, IEEE, 2004, <https://doi.org/10.1109/CEC.2004.1331141>.
+[^hdbscan]: Campello, Ricardo J. G. B., Davoud Moulavi, and Joerg Sander. "Density-Based Clustering Based on Hierarchical Density Estimates." *Advances in Knowledge Discovery and Data Mining*, Springer, 2013, <https://doi.org/10.1007/978-3-642-37456-2_14>.
+[^shap]: Lundberg, Scott M., and Su-In Lee. "A Unified Approach to Interpreting Model Predictions." *Advances in Neural Information Processing Systems* 30, 2017, <https://arxiv.org/abs/1705.07874>.
+[^tsne]: van der Maaten, Laurens, and Geoffrey Hinton. "Visualizing Data using t-SNE." *Journal of Machine Learning Research*, vol. 9, 2008, pp. 2579-2605, <https://jmlr.org/papers/v9/vandermaaten08a.html>.
 [^umap]: McInnes, Leland, John Healy, and James Melville. "UMAP: Uniform Manifold Approximation and Projection for Dimension Reduction." 2018, <https://arxiv.org/abs/1802.03426>.
