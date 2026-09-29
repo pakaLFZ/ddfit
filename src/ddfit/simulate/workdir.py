@@ -79,7 +79,14 @@ def _staging_lock(root: Path):
         try:
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError) as exc:
+            # Windows reports a lock file that another process is in the
+            # middle of deleting as PermissionError, not as existing; both
+            # mean someone else holds or has just released the lock. A
+            # PermissionError that outlasts the timeout is a directory that
+            # cannot be written at all.
+            if time.monotonic() > deadline and isinstance(exc, PermissionError):
+                raise StagingError(f"cannot create {path}: {exc}") from exc
             if _is_stale(path) or time.monotonic() > deadline:
                 path.unlink(missing_ok=True)
             else:

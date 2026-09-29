@@ -31,7 +31,7 @@ from __future__ import annotations
 import numpy as np
 
 from ddfit.figures.style import new_figure
-from ddfit.optimise.polish import distinct_best
+from ddfit.analyse.regions import region_leader_indices
 
 GRID = 320
 BLUR = 8.0
@@ -51,11 +51,6 @@ UMAP_SETTINGS = {"n_neighbors": 30, "min_dist": 0.1, "metric": "euclidean"}
 """Deliberately not the settings that make the prettiest picture. A larger
 ``min_dist`` and ``spread`` merges disconnected regions into one smooth blob,
 which is exactly the reading this figure must not invite."""
-
-REGION_SEPARATION = 0.15
-"""Minimum distance, in normalised parameter units, between the highlighted
-best points, so each marks a different region rather than neighbours of one."""
-
 
 def terrain_landscape(
     u: np.ndarray,
@@ -152,31 +147,6 @@ def umap_landscape(u: np.ndarray, losses: np.ndarray, seed: int = 42, axes=None)
     ``terrain_landscape(u, losses, method="umap", seed=seed, axes=axes)``.
     """
     return terrain_landscape(u, losses, method="umap", seed=seed, axes=axes)
-
-
-def region_leader_indices(u: np.ndarray, losses: np.ndarray, count: int) -> list[int]:
-    """Return row indices of the best trial in each of ``count`` distinct regions.
-
-    Regions are separated by :data:`REGION_SEPARATION` in normalised parameter
-    space, using :func:`ddfit.optimise.polish.distinct_best`. The order is best
-    first.
-
-    Parameters
-    ----------
-    u
-        Normalised coordinates, shape ``(n, dim)``.
-    losses
-        Loss of each row.
-    count
-        How many regions to return at most.
-
-    Returns
-    -------
-    list[int]
-        Row indices into ``u``.
-    """
-    points, _ = distinct_best(u, losses, count, min_distance=REGION_SEPARATION)
-    return [int(np.flatnonzero(np.all(u == point, axis=1))[0]) for point in points]
 
 
 def _embed_tsne(u: np.ndarray, seed: int) -> np.ndarray:

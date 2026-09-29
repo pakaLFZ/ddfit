@@ -21,8 +21,10 @@ htmlcov/
 # Worked examples are not published yet.
 examples/
 
-# Personal reports and plans.
+# Personal reports and plans, and local agent instructions.
 doc/
+.doc/
+CLAUDE.md
 
 # Local verification scripts tied to private data paths.
 tests/manual/

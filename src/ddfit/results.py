@@ -15,7 +15,30 @@ from ddfit.data import load_jv_conditions
 from ddfit.store import queries
 
 
-def curves_frame(study, key: str) -> pd.DataFrame:
+def best_key(study) -> str:
+    """Return the cache id of the lowest loss successful trial.
+
+    Parameters
+    ----------
+    study
+        Open study.
+
+    Returns
+    -------
+    str
+
+    Raises
+    ------
+    ValueError
+        If the cache holds no successful trial.
+    """
+    best = queries.best(study.store, 1)
+    if best.empty:
+        raise ValueError("no successful trials in the cache yet; run fit first")
+    return str(best["key"].iloc[0])
+
+
+def curves_frame(study, key: str | None = None) -> pd.DataFrame:
     """Return one trial's simulated curves.
 
     Parameters
@@ -24,6 +47,7 @@ def curves_frame(study, key: str) -> pd.DataFrame:
         Open study.
     key
         Trial key, as found in the ``key`` column of the trials table.
+        Defaults to the best trial.
 
     Returns
     -------
@@ -34,6 +58,7 @@ def curves_frame(study, key: str) -> pd.DataFrame:
     KeyError
         If the trial stored no curves, which is the case for failures.
     """
+    key = key or best_key(study)
     curves = study.store.curves(key)
     if not curves:
         raise KeyError(f"no stored curves for trial {key[:16]}")
@@ -62,7 +87,7 @@ def experiment_frame(study) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
-def parameters_of(study, key: str) -> dict[str, float]:
+def parameters_of(study, key: str | None = None) -> dict[str, float]:
     """Return the physical parameters of one trial, as written to the solver.
 
     Parameters held constant appear alongside the searched ones, since both
@@ -73,7 +98,7 @@ def parameters_of(study, key: str) -> dict[str, float]:
     study
         Open study.
     key
-        Trial key.
+        Trial key. Defaults to the best trial.
 
     Returns
     -------
@@ -85,10 +110,36 @@ def parameters_of(study, key: str) -> dict[str, float]:
     KeyError
         If no trial carries that key.
     """
+    key = key or best_key(study)
     record = study.store.get(key)
     if record is None:
         raise KeyError(f"no such trial: {key[:16]}")
     return study.space.resolved_values(record.u)
+
+
+def parameter_table(study, key: str | None = None) -> pd.DataFrame:
+    """Return one trial's physical parameters as a table with units.
+
+    Parameters
+    ----------
+    study
+        Open study.
+    key
+        Trial key. Defaults to the best trial.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Indexed by ``"<file>.<name>"``, with columns ``value`` and ``unit``.
+    """
+    values = parameters_of(study, key)
+    return pd.DataFrame(
+        {
+            "value": list(values.values()),
+            "unit": [study.units.of(name) for name in values],
+        },
+        index=pd.Index(list(values), name="parameter"),
+    )
 
 
 def plot_fit(study, key: str | None = None, log_current: bool = False, axes=None):
@@ -119,11 +170,7 @@ def plot_fit(study, key: str | None = None, log_current: bool = False, axes=None
     """
     from ddfit.figures.jv import overlay
 
-    if key is None:
-        best = queries.best(study.store, 1)
-        if best.empty:
-            raise ValueError("no successful trials in the cache to plot")
-        key = str(best["key"].iloc[0])
+    key = key or best_key(study)
 
     record = study.store.get(key)
     loss = "" if record is None or record.loss is None else f" (loss {record.loss:.4g})"
@@ -227,7 +274,7 @@ def region_leaders(study, regions: int = 3) -> pd.DataFrame:
         ``loss``, ``key`` (the cache id) and one column per physical
         parameter, keyed ``"<file>.<name>"``.
     """
-    from ddfit.figures.embedding import region_leader_indices
+    from ddfit.analyse.regions import region_leader_indices
 
     u, losses, keys = queries.normalised_matrix(study.store, status="ok")
     rows = []

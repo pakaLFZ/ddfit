@@ -61,17 +61,33 @@ class StudyResults:
         """Lowest loss recorded so far, or None."""
         return queries.best_loss(self.store)
 
-    def curves(self, key: str) -> pd.DataFrame:
-        """Return one trial's simulated curves; see :func:`ddfit.results.curves_frame`."""
+    def curves(self, key: str | None = None) -> pd.DataFrame:
+        """Return one trial's simulated curves, the best trial by default.
+
+        Columns are SIMsalabim's own JV output names, ``Vext`` and ``Jext``
+        among them, in its own units.
+        """
         return results.curves_frame(self, key)
 
     def experiment(self) -> pd.DataFrame:
         """Return the experimental JV data, with columns ``label``, ``V``, ``J``."""
         return results.experiment_frame(self)
 
-    def parameters_of(self, key: str) -> dict[str, float]:
-        """Return one trial's physical parameters, keyed ``"<file>.<name>"``."""
+    def parameters_of(self, key: str | None = None) -> dict[str, float]:
+        """Return one trial's physical parameters, the best trial by default.
+
+        Keyed ``"<file>.<name>"``, as written to the solver, held parameters
+        included.
+        """
         return results.parameters_of(self, key)
+
+    def parameter_table(self, key: str | None = None) -> pd.DataFrame:
+        """Return one trial's physical parameters with their units.
+
+        The best trial by default. Indexed by ``"<file>.<name>"``, with
+        columns ``value`` and ``unit``.
+        """
+        return results.parameter_table(self, key)
 
     def plot_fit(self, key: str | None = None, log_current: bool = False, axes=None):
         """Draw a trial's simulated curve over the measurement.
@@ -170,18 +186,35 @@ class StudyResults:
         """
         return results.region_leaders(self, regions=regions)
 
-    def export_trials(self, path: str | Path, **kwargs) -> Path:
-        """Write trials to CSV.
+    def export_trials(
+        self,
+        path: str | Path,
+        status: str | None = "ok",
+        max_loss: float | None = None,
+        limit: int | None = None,
+        normalised: bool = False,
+    ) -> Path:
+        """Write trials to CSV, with the same filters as :meth:`trials`.
 
         Parameters
         ----------
         path
             Destination file.
-        **kwargs
-            Passed to :func:`ddfit.store.export.export_trials`.
+        status
+            Status filter; None writes every status.
+        max_loss
+            Upper bound on loss.
+        limit
+            Write at most this many rows, lowest loss first.
+        normalised
+            Include the ``u_<name>`` columns as well as physical values.
 
         Returns
         -------
         pathlib.Path
+            The written file.
         """
-        return store_export.export_trials(self.store, path, **kwargs)
+        return store_export.export_trials(
+            self.store, path, status=status, max_loss=max_loss, limit=limit,
+            normalised=normalised,
+        )

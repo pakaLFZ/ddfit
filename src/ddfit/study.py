@@ -3,21 +3,24 @@
 Everything the CLI does, this does, and it returns DataFrames rather than
 printing. That is the whole design: the command line and a notebook are two
 front ends onto the same object, so nothing is only available one way.
+
+The methods are grouped by what they are for, one file each:
+
+``study.py``
+    Opening a study, its resources, and the pre flight checks.
+``study_constraints.py``
+    What is fitted and what is held constant.
+``study_analysis.py``
+    The search, and the analysis of what it found.
+``study_results.py``
+    Reading trials, curves and parameters back, and the standard figures.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-
-from ddfit import analysing, constraining, searching
-from ddfit.analyse.basins import BasinReport
-from ddfit.analyse.mapping import MappingPlan
-from ddfit.analyse.sensitivity import SensitivityReport, analyse_sensitivity
-from ddfit.analyse.sloppy import CurvatureReport
-from ddfit.analyse.terms import TermDiagnosis
+from ddfit import constraining
 from ddfit.config import overrides
 from ddfit.config.loader import load_study
 from ddfit.config.schema import StudyConfig
@@ -25,15 +28,16 @@ from ddfit.config.signature import build_signature
 from ddfit.data import load_jv_conditions
 from ddfit.diagnostics import Report, run_checks
 from ddfit.loss.compose import JvLossModel
-from ddfit.optimise import SearchProgress
 from ddfit.space import ParameterSpace
 from ddfit.store import TrialStore, maintenance
+from ddfit.study_analysis import StudyAnalysis
+from ddfit.study_constraints import StudyConstraints
 from ddfit.study_results import StudyResults
 from ddfit.units import UnitTable
 from ddfit.upgrade import UpgradeReport
 
 
-class Study(StudyResults):
+class Study(StudyConstraints, StudyAnalysis, StudyResults):
     """A fitting study: configuration, cache, search and analysis.
 
     Parameters
@@ -125,113 +129,6 @@ class Study(StudyResults):
             )
         return study
 
-    # -- what is fitted, what is assumed -----------------------------------
-
-    def fix(self, *names: str, store: str | Path | None = None, **values) -> "Study":
-        """Hold parameters constant and return the resulting study.
-
-        Use this for quantities that have been measured independently, so the
-        fit is not free to invent a value for them. A held parameter is still
-        written to the solver on every run and still appears in results, so
-        what was assumed stays visible.
-
-        Parameters
-        ----------
-        *names
-            Parameters to hold at the value already in ``params.csv``. Also
-            accepts ``"name=value"`` strings.
-        store
-            Cache file for the new study. Defaults to a name derived from the
-            fitted parameters, so each set of assumptions keeps its own cache
-            rather than colliding with the unconstrained run.
-        **values
-            Parameters to hold at a given value, e.g. ``mu_n=8.1e-10``.
-            Values are in the units reported by :attr:`units`.
-
-        Returns
-        -------
-        Study
-            A new study; this one is unchanged.
-
-        Examples
-        --------
-        >>> known = study.fix("W_L", mu_n=8.1e-10)        # doctest: +SKIP
-        >>> known.fit(budget=400)                          # doctest: +SKIP
-        """
-        return constraining.hold(self, "fix", names, values, store)
-
-    def free(self, *names: str, store: str | Path | None = None, **values) -> "Study":
-        """Return parameters to the search and return the resulting study.
-
-        Parameters
-        ----------
-        *names
-            Parameters to search over again, using the bounds already in
-            ``params.csv``.
-        store
-            Cache file for the new study; see :meth:`fix`.
-        **values
-            Parameters to free, with a new centre value.
-
-        Returns
-        -------
-        Study
-        """
-        return constraining.hold(self, "free", names, values, store)
-
-    def reconstrain(self, store: str | Path | None = None, **changes) -> "Study":
-        """Return a study with parameters fixed, freed or switched off.
-
-        The general form behind :meth:`fix` and :meth:`free`, useful when
-        several changes are applied at once.
-
-        Parameters
-        ----------
-        store
-            Cache file for the new study. Defaults to a name derived from the
-            fitted parameters when the search space changes, so each set of
-            assumptions keeps its own cache.
-        **changes
-            ``fix``, ``free`` and ``off``, each a mapping of parameter name
-            to value or None; see :func:`ddfit.config.overrides.apply`.
-
-        Returns
-        -------
-        Study
-        """
-        return constraining.reconstrain(self, store=store, **changes)
-
-    def fitted(self) -> pd.DataFrame:
-        """Return the parameters being searched, with bounds and units.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``parameter``, ``min``, ``max``, ``scale``, ``default``
-            and ``unit``.
-        """
-        return constraining.fitted_frame(self)
-
-    def fixed(self) -> pd.DataFrame:
-        """Return the parameters held constant, with their values and units.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``parameter``, ``value``, ``writes``, ``unit``. Empty
-            when nothing is held constant.
-        """
-        return constraining.fixed_frame(self)
-
-    def describe_parameters(self) -> str:
-        """Summarise what is fitted, held constant and left alone.
-
-        Returns
-        -------
-        str
-        """
-        return overrides.describe(self.config)
-
     # -- resources ---------------------------------------------------------
 
     @property
@@ -299,43 +196,6 @@ class Study(StudyResults):
         with no solver installed.
         """
         return self._signature.get("simss_version")
-
-    # -- what is already known ---------------------------------------------
-
-    def known(self, *groups: str, store: str | Path | None = None) -> "Study":
-        """Hold a named set of measured values from ``study.toml``.
-
-        Parameters
-        ----------
-        *groups
-            Names of ``[known.<name>]`` groups. With none given, nothing is
-            applied and the study is returned unchanged.
-        store
-            Cache file for the new study; see :meth:`fix`.
-
-        Returns
-        -------
-        Study
-            A new study; this one is unchanged.
-
-        Examples
-        --------
-        >>> study.known("sclc")                    # doctest: +SKIP
-        >>> study.known("sclc", "geometry")        # doctest: +SKIP
-        """
-        holds = overrides.resolve_known(self.config, list(groups))
-        if not holds:
-            return self
-        return self.reconstrain(store=store, fix=holds)
-
-    def describe_known(self) -> str:
-        """List the measured values recorded in ``study.toml``.
-
-        Returns
-        -------
-        str
-        """
-        return overrides.describe_known(self.config)
 
     # -- keeping up with the solver ----------------------------------------
 
@@ -413,88 +273,3 @@ class Study(StudyResults):
             ``{"ok": bool, "problems": [...], "signature_changes": [...]}``.
         """
         return maintenance.verify(self.store, self._signature)
-
-    # -- search ------------------------------------------------------------
-
-    def fit(self, **kwargs) -> SearchProgress:
-        """Search for parameters that fit the data.
-
-        Seeds the space, then runs the configured optimiser, writing every
-        result to the store as it goes. Safe to interrupt and safe to call
-        again: a second call resumes rather than restarting.
-
-        Parameters
-        ----------
-        **kwargs
-            Passed to :func:`ddfit.searching.fit`.
-
-        Returns
-        -------
-        SearchProgress
-        """
-        return searching.fit(self, **kwargs)
-
-    def simulate_points(self, points, **kwargs):
-        """Simulate given points and return their losses, NaN where none came back.
-
-        ``points`` is an array of shape ``(n, dim)`` in normalised
-        coordinates; see :func:`ddfit.searching.simulate_points`.
-        """
-        return searching.simulate_points(self, points, **kwargs)
-
-    def default_point(self) -> np.ndarray:
-        """Normalised coordinate of the study's default parameters.
-
-        Clipped into the unit hypercube, so a default outside its own bounds
-        still gives a usable centre.
-        """
-        return searching.default_point(self)
-
-    def map_region(self, **kwargs) -> MappingPlan:
-        """Simulate a spread of points across the near-optimal region.
-
-        Run between :meth:`fit` and :meth:`basins`; see
-        :func:`ddfit.analysing.map_region` for what it does and why.
-        """
-        return analysing.map_region(self, **kwargs)
-
-    def basins(self, **kwargs) -> BasinReport:
-        """Find the distinct parameter regions that fit the data equally well.
-
-        See :func:`ddfit.analysing.find_basins` for the arguments and the
-        propose, confirm, describe pipeline behind them.
-        """
-        return analysing.find_basins(self, **kwargs)
-
-    def diagnose_terms(self, report: BasinReport) -> TermDiagnosis:
-        """Decide whether the basins' equal losses are real or weight-induced.
-
-        ``report`` comes from :meth:`basins`.
-        """
-        return analysing.diagnose_terms(self, report)
-
-    def sensitivity(self, **kwargs) -> SensitivityReport:
-        """Measure which parameters move the current, and at which bias.
-
-        Read off the cached trials; nothing is re-simulated. See
-        :func:`ddfit.analyse.sensitivity.analyse_sensitivity` for the
-        arguments and for how the two measures it returns differ.
-        """
-        return analyse_sensitivity(self, **kwargs)
-
-    def curvature(self, report: BasinReport, basin_index: int = 0) -> CurvatureReport:
-        """Find which parameter combinations basin ``basin_index`` leaves free.
-
-        ``report`` comes from :meth:`basins`.
-        """
-        return analysing.curvature(self, report, basin_index)
-
-    def rescore(self) -> int:
-        """Recompute losses whose configuration no longer matches.
-
-        Returns
-        -------
-        int
-            How many trials were rescored; nothing is re-simulated.
-        """
-        return analysing.rescore(self)
