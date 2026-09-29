@@ -3,11 +3,13 @@
 include README.md
 include MANIFEST.in
 include LICENSE
+recursive-include docs *.md
 recursive-include tests *.py *.md
 recursive-include src/ddfit *.sql
 
 # Never ship build leftovers, caches or figures.
 prune examples
 prune doc
+prune .doc
 global-exclude *.py[cod]
 global-exclude .DS_Store

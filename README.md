@@ -12,6 +12,10 @@ distinct regions of parameter space that reproduce the measurement equally
 well. The command line, a notebook and a plain script all call the same
 `Study` object and get the same results.
 
+**New to ddfit? Start with the [guide](docs/guide.md).** It takes one
+measured curve through a whole study step by step, then documents every input
+file, command and `Study` method.
+
 ```bash
 ddfit init --data-dir data --simss-dir SIMsalabim/SimSS   # scaffold a study
 ddfit doctor                                              # check before spending hours
@@ -217,13 +221,14 @@ writes both files from an existing SIMsalabim case folder.
 
 ## Reference
 
-Every command documents its options with `ddfit <command> --help`, and every
-public function and class on `Study` carries a docstring describing its
-arguments and what it returns.
+The [guide](docs/guide.md) is the reference for `params.csv`, `study.toml`,
+the command line, the `Study` methods and the figures. Every command also
+documents its options with `ddfit <command> --help`, and every method on
+`Study` carries a docstring, so `help(study.fit)` works in a notebook.
 
 ## Status
 
-JV fitting, caching and the basin analysis are complete and tested (130 tests).
+JV fitting, caching and the basin analysis are complete and tested (134 tests).
 Replaying stored parameter sets through the new simulation path reproduces the
 earlier implementation's currents bit for bit. EQE is implemented as one
 absolute simulation per wavelength, run in parallel, but has not yet been
